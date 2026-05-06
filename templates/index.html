@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Placement Intelligence System</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="stars-layer" aria-hidden="true"></div>
+    <main class="shell">
+        <div class="topbar">
+            <div>
+                <span class="topbar-label">Placement Intelligence System</span>
+            </div>
+            <button class="theme-toggle" id="themeToggle" type="button" aria-label="Switch to dark mode" aria-pressed="false">
+                <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                <span id="themeText">Light Mode</span>
+            </button>
+        </div>
+        <section class="hero">
+            <div>
+                <p class="eyebrow">AI Placement Dashboard</p>
+                <h1>Placement Intelligence System</h1>
+                <p class="subtitle">Choose manual prediction or resume analysis.</p>
+            </div>
+            <div class="hero-side">
+                <div class="model-pill {{ 'ready' if model_loaded else 'missing' }}">
+                    {{ 'Model Ready' if model_loaded else 'Train Model First' }}
+                </div>
+                <div class="hero-stat"><strong>0.82</strong><span>Model Accuracy</span></div>
+            </div>
+        </section>
+
+        <section class="mode-picker" aria-label="Choose analysis mode">
+            <button class="mode-card active" type="button" data-mode="manual">
+                <span class="mode-icon">01</span>
+                <strong>Manual Input</strong>
+                <small>Enter CGPA, projects, internships, skills and scores yourself.</small>
+            </button>
+            <button class="mode-card" type="button" data-mode="resume">
+                <span class="mode-icon">02</span>
+                <strong>Upload Resume</strong>
+                <small>Upload PDF/DOCX resume and analyze extracted skills, projects and education.</small>
+            </button>
+        </section>
+
+        <section class="workspace">
+            <section class="panel form-panel active-form" id="manualPanel">
+                <div class="panel-heading">
+                    <div>
+                        <p class="section-kicker">Manual Mode</p>
+                        <h2>Student Profile Input</h2>
+                    </div>
+                    <button type="button" id="manualSampleBtn" class="ghost-button">Fill Sample</button>
+                </div>
+
+                <form id="manualForm" data-mode="manual">
+                    <input type="hidden" name="input_mode" value="manual">
+
+                    <div class="form-section">
+                        <h3>Academic Details</h3>
+                        <label>CGPA
+                            <input type="range" name="manual_cgpa" min="0" max="10" step="0.1" value="7.5" data-output="manualCgpaValue">
+                            <span id="manualCgpaValue">7.5</span>
+                        </label>
+                        <label>Aptitude Test Score
+                            <input type="range" name="manual_aptitude_score" min="0" max="100" step="1" value="75" data-output="manualAptitudeValue">
+                            <span id="manualAptitudeValue">75</span>
+                        </label>
+                        <label>Soft Skills Rating
+                            <input type="range" name="manual_soft_skills_rating" min="0" max="5" step="0.1" value="4.0" data-output="manualSoftValue">
+                            <span id="manualSoftValue">4.0</span>
+                        </label>
+                        <div class="grid-two">
+                            <label>SSC Marks
+                                <input type="number" name="manual_ssc_marks" min="0" max="100" value="75">
+                            </label>
+                            <label>HSC Marks
+                                <input type="number" name="manual_hsc_marks" min="0" max="100" value="78">
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="form-section">
+                        <h3>Experience Details</h3>
+                        <div class="grid-three">
+                            <label>Internships
+                                <input type="number" name="manual_internships" min="0" max="5" value="1">
+                            </label>
+                            <label>Projects
+                                <input type="number" name="manual_projects" min="0" max="10" value="2">
+                            </label>
+                            <label>Certifications
+                                <input type="number" name="manual_certifications" min="0" max="10" value="2">
+                            </label>
+                        </div>
+                        <div class="grid-two">
+                            <label>Extracurricular Activities
+                                <select name="manual_extracurricular_activities">
+                                    <option value="Yes">Yes</option>
+                                    <option value="No">No</option>
+                                </select>
+                            </label>
+                            <label>Placement Training
+                                <select name="manual_placement_training">
+                                    <option value="Yes">Yes</option>
+                                    <option value="No">No</option>
+                                </select>
+                            </label>
+                        </div>
+                        <label>Skills
+                            <textarea name="manual_skills" rows="3" placeholder="Python, SQL, Machine Learning, Flask, Git"></textarea>
+                        </label>
+                    </div>
+
+                    <button class="primary-button" type="submit">Analyze Manual Profile</button>
+                </form>
+            </section>
+
+            <section class="panel form-panel" id="resumePanel">
+                <div class="panel-heading">
+                    <div>
+                        <p class="section-kicker">Resume Mode</p>
+                        <h2>Resume Upload Input</h2>
+                    </div>
+                    <button type="button" id="resumeSampleBtn" class="ghost-button">Fill Sample</button>
+                </div>
+
+                <form id="resumeForm" data-mode="resume">
+                    <input type="hidden" name="input_mode" value="resume">
+
+                    <div class="drop-zone" id="dropZone">
+                        <input type="file" name="resume_file" id="resumeFile" accept=".pdf,.docx,.doc,.rtf,.txt">
+                        <strong>Upload PDF/DOCX/DOC Resume</strong>
+                        <span id="fileName">Drag file here or click to browse</span>
+                    </div>
+
+                    <div class="auto-note">
+                        <strong>No manual fields needed.</strong>
+                        <span>The app will read the resume and estimate CGPA, projects, internships, certifications, skills and education automatically. Missing values use safe defaults.</span>
+                    </div>
+
+                    <button class="primary-button" type="submit">Analyze Uploaded Resume</button>
+                </form>
+            </section>
+
+            <section class="dashboard">
+                <div id="emptyState" class="panel empty-state">
+                    <div class="empty-orbit">AI</div>
+                    <h2>Choose a mode and analyze</h2>
+                    <p>Manual input and resume upload are now separate. Your results will appear here.</p>
+                </div>
+
+                <div id="resultState" class="hidden">
+                    <div class="summary-grid">
+                        <article class="metric-card accent-one">
+                            <span>Prediction</span>
+                            <strong id="predictionText">-</strong>
+                        </article>
+                        <article class="metric-card accent-two">
+                            <span>Probability</span>
+                            <strong id="probabilityText">-</strong>
+                        </article>
+                        <article class="metric-card accent-three">
+                            <span>Resume Score</span>
+                            <strong id="scoreText">-</strong>
+                        </article>
+                    </div>
+
+                    <section class="panel probability-panel">
+                        <div class="circle" id="probabilityCircle"><span id="circleText">0%</span></div>
+                        <div>
+                            <p class="section-kicker" id="modeLabel">Manual Mode</p>
+                            <h2 id="probabilityTitle">Placement Probability</h2>
+                            <p id="probabilityMessage">Your probability message will appear here.</p>
+                        </div>
+                    </section>
+
+                    <section class="panel" id="detectedProfilePanel">
+                        <div class="panel-heading compact-heading">
+                            <h2>Detected Profile Values</h2>
+                            <span class="mini-badge">Auto / Manual</span>
+                        </div>
+                        <div id="detectedProfile" class="detected-grid"></div>
+                    </section>
+
+                    <section class="panel">
+                        <div class="panel-heading compact-heading">
+                            <h2>Profile Graph</h2>
+                            <span class="mini-badge">Dataset Features</span>
+                        </div>
+                        <div id="profileBars" class="bar-list"></div>
+                    </section>
+
+                    <section class="panel">
+                        <div class="panel-heading compact-heading">
+                            <h2>Score Breakdown</h2>
+                            <span class="mini-badge">100 Marks</span>
+                        </div>
+                        <div id="scoreBars" class="bar-list compact"></div>
+                    </section>
+
+                    <section class="insight-grid">
+                        <article class="panel insight-card good">
+                            <h2>Strengths</h2>
+                            <ul id="strengthList"></ul>
+                        </article>
+                        <article class="panel insight-card risk">
+                            <h2>Weaknesses</h2>
+                            <ul id="weaknessList"></ul>
+                        </article>
+                        <article class="panel insight-card improve">
+                            <h2>Improve Next</h2>
+                            <ul id="suggestionList"></ul>
+                        </article>
+                    </section>
+
+                    <section class="panel" id="resumeResultPanel">
+                        <div class="panel-heading compact-heading">
+                            <h2>Resume Extraction</h2>
+                            <span class="mini-badge" id="resumeStatus">Manual</span>
+                        </div>
+                        <div class="chips" id="skillChips"></div>
+                        <details>
+                            <summary>Extracted projects, education and text preview</summary>
+                            <div class="grid-two detail-grid">
+                                <div>
+                                    <h3>Projects</h3>
+                                    <ul id="projectList"></ul>
+                                </div>
+                                <div>
+                                    <h3>Education</h3>
+                                    <ul id="educationList"></ul>
+                                </div>
+                            </div>
+                            <pre id="resumePreview"></pre>
+                        </details>
+                    </section>
+                </div>
+            </section>
+        </section>
+    </main>
+
+    <script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>
