@@ -506,6 +506,11 @@ textarea {
     border-top: 5px solid var(--blue);
 }
 
+.ai-panel {
+    border-top: 5px solid var(--gold);
+    margin-bottom: 16px;
+}
+
 ul {
     padding-left: 18px;
     margin-bottom: 0;
@@ -789,8 +794,18 @@ body.dark-mode .detected-item {
     color: var(--text);
 }
 
+body.dark-mode .metric-card span,
+body.dark-mode .detected-item span {
+    color: #c7d7ee;
+}
+
+body.dark-mode .metric-card strong {
+    color: #f8fbff;
+    text-shadow: 0 0 18px rgba(125, 211, 252, 0.24);
+}
+
 body.dark-mode .detected-item strong {
-    color: #e5edf7;
+    color: #f8fbff;
 }
 
 body.dark-mode .circle span {

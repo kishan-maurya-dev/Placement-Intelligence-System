@@ -5,6 +5,7 @@ How to run:
     flask --app app run --port 5001
 """
 
+import os
 from pathlib import Path
 import re
 from tempfile import NamedTemporaryFile
@@ -14,6 +15,7 @@ import pandas as pd
 from flask import Flask, jsonify, render_template, request
 
 from utils.features import analyze_resume_text
+from utils.gemini_ai import generate_gemini_resume_extraction, generate_gemini_resume_suggestions
 from utils.parser import ResumeExtractionError, extract_resume_text
 from utils.recommendation import generate_resume_feedback
 
@@ -83,14 +85,36 @@ def count_keywords(text: str, keywords: list[str]) -> int:
     return count
 
 
-def find_first_number(text: str, keywords: list[str], default: float) -> float:
-    """Find the first useful number near important resume keywords."""
+def line_has_keyword(line: str, keywords: list[str]) -> bool:
+    """Match resume keywords without letting Class X match Class XII."""
+    lower_line = line.lower()
+
+    for keyword in keywords:
+        escaped_keyword = re.escape(keyword.lower()).replace(r"\ ", r"\s+")
+        if re.search(rf"(?<!\w){escaped_keyword}(?!\w)", lower_line):
+            return True
+
+    return False
+
+
+def find_first_number(
+    text: str,
+    keywords: list[str],
+    default: float,
+    minimum: float = 0,
+    maximum: float = 100,
+) -> float:
+    """Find a useful number near important resume keywords."""
     for line in text.splitlines():
-        lower_line = line.lower()
-        if any(keyword in lower_line for keyword in keywords):
+        if line_has_keyword(line, keywords):
             numbers = re.findall(r"\d+(?:\.\d+)?", line)
-            if numbers:
-                return float(numbers[-1])
+            plausible_numbers = [
+                float(number)
+                for number in numbers
+                if minimum <= float(number) <= maximum
+            ]
+            if plausible_numbers:
+                return plausible_numbers[-1]
 
     return default
 
@@ -104,7 +128,7 @@ def find_percentage_from_lines(lines: list[str], keywords: list[str], default: f
     """Find percentage marks from education lines."""
     for line in lines:
         lower_line = line.lower()
-        if any(keyword in lower_line for keyword in keywords):
+        if line_has_keyword(line, keywords):
             percent_match = re.search(r"(\d+(?:\.\d+)?)\s*%", line)
             if percent_match:
                 return clamp_number(float(percent_match.group(1)), 0, 100)
@@ -126,17 +150,22 @@ def find_percentage_from_lines(lines: list[str], keywords: list[str], default: f
 
 def find_cgpa(text: str, default: float = 7.0) -> float:
     """Find CGPA from patterns like CGPA: 7.0 or 8.2/10."""
-    match = re.search(
+    patterns = [
         r"(?:cgpa|gpa|sgpa)\s*[:\-]?\s*(\d+(?:\.\d+)?)(?:\s*/\s*(10|100))?",
-        text,
-        re.IGNORECASE,
-    )
+        r"(\d+(?:\.\d+)?)(?:\s*/\s*(10|100))?\s*(?:cgpa|gpa|sgpa)",
+    ]
+    match = None
+
+    for pattern in patterns:
+        match = re.search(pattern, text, re.IGNORECASE)
+        if match:
+            break
 
     if not match:
         return default
 
     cgpa = float(match.group(1))
-    scale = match.group(2)
+    scale = match.group(2) if len(match.groups()) > 1 else None
 
     if scale == "100" or cgpa > 10:
         cgpa = round(cgpa / 10, 1)
@@ -152,13 +181,36 @@ def count_resume_items(lines: list[str], fallback_text: str, keywords: list[str]
         if not line.strip() or re.fullmatch(r"[\W_]+", line.strip()):
             continue
 
-        split_items = re.split(r",|;|\s+\|\s+", line)
+        split_items = re.split(r",|;", line)
         useful_items.extend(item.strip() for item in split_items if item.strip())
 
     if useful_items:
         return len(useful_items)
 
     return count_keywords(fallback_text, keywords)
+
+
+def count_internships_from_resume(resume_text: str) -> int:
+    """Count real internship entries without matching generic project descriptions."""
+    internship_lines = []
+
+    for line in resume_text.splitlines():
+        lower_line = line.lower()
+
+        if not any(keyword in lower_line for keyword in ["intern", "internship", "trainee"]):
+            continue
+
+        if len(line.split()) > 18 and any(word in lower_line for word in ["project", "feature", "system", "app"]):
+            continue
+
+        looks_like_role = re.search(
+            r"\b(?:intern|internship|trainee)\b.*(?:at|@|\||-)|(?:at|@|\||-).*\b(?:intern|internship|trainee)\b",
+            lower_line,
+        )
+        if looks_like_role:
+            internship_lines.append(line)
+
+    return len(internship_lines)
 
 
 def infer_profile_from_resume(resume_text: str, resume_data: dict) -> dict:
@@ -168,18 +220,17 @@ def infer_profile_from_resume(resume_text: str, resume_data: dict) -> dict:
 
     cgpa = find_cgpa(resume_text)
 
-    projects_count = count_resume_items(
-        resume_data.get("projects", []),
-        resume_text,
-        ["project", "github", "portfolio", "dashboard", "website", "app"],
-    )
+    projects_count = len(resume_data.get("projects", []))
+
+    if projects_count == 0:
+        projects_count = count_keywords(
+            resume_text,
+            ["project", "github", "portfolio", "dashboard", "website", "app"],
+        )
     certificates = resume_data.get("certificates", [])
     training_lines = resume_data.get("training", [])
 
-    internships = count_keywords(
-        resume_text,
-        ["intern", "internship", "trainee"],
-    )
+    internships = count_internships_from_resume(resume_text)
     certifications = count_resume_items(
         certificates,
         resume_text,
@@ -196,15 +247,17 @@ def infer_profile_from_resume(resume_text: str, resume_data: dict) -> dict:
         "certifications": min(certifications, 10),
         "aptitude_score": find_first_number(
             resume_text,
-            ["aptitude", "leetcode", "hackerrank", "hacker rank", "coding score"],
+            ["aptitude", "aptitude score", "test score", "assessment score", "coding score"],
             78.0 if "leetcode" in lower_text or "hacker rank" in lower_text else 75.0,
+            0,
+            100,
         ),
         "soft_skills_rating": soft_skills_rating,
         "extracurricular_activities": "Yes" if any(word in lower_text for word in ["club", "volunteer", "event", "sports", "leadership", "achievements"]) else "No",
         "placement_training": "Yes" if training_lines or "placement training" in lower_text else "No",
         "ssc_marks": find_percentage_from_lines(
             education_lines or resume_text.splitlines(),
-            ["matriculate", "ssc", "10th", "class x", "x standard", "secondary"],
+            ["matriculate", "ssc", "10th", "class x", "x standard"],
             75.0,
         ),
         "hsc_marks": find_percentage_from_lines(
@@ -330,14 +383,25 @@ def analyze_uploaded_resume(profile: dict) -> dict:
             "certificates": [],
             "training": [],
             "text_preview": "",
-            "error": "This resume could not be read. Please try a text-based PDF, DOCX, DOC, RTF, or TXT file.",
+            "error": "This resume could not be read. Please try a text-based PDF, DOCX, DOC, RTF, TXT, PNG, or JPG file.",
         }
     finally:
         temp_path.unlink(missing_ok=True)
 
     resume_data = analyze_resume_text(resume_text)
-
     inferred_profile = infer_profile_from_resume(resume_text, resume_data)
+    ai_extraction = generate_gemini_resume_extraction(resume_text)
+    ai_data = ai_extraction.get("data")
+
+    if ai_data:
+        resume_data = {
+            "skills": ai_data.get("skills") or resume_data["skills"],
+            "projects": ai_data.get("projects") or resume_data["projects"],
+            "education": ai_data.get("education") or resume_data["education"],
+            "certificates": ai_data.get("certificates") or resume_data.get("certificates", []),
+            "training": ai_data.get("training") or resume_data.get("training", []),
+        }
+        inferred_profile.update(ai_data.get("profile", {}))
 
     return {
         "uploaded": True,
@@ -347,7 +411,13 @@ def analyze_uploaded_resume(profile: dict) -> dict:
         "certificates": resume_data.get("certificates", []),
         "training": resume_data.get("training", []),
         "text_preview": resume_text[:1200],
+        "full_text": resume_text,
         "inferred_profile": inferred_profile,
+        "extraction": {
+            "source": "gemini" if ai_data else "local",
+            "enabled": ai_extraction["enabled"],
+            "status": ai_extraction["status"],
+        },
         "error": "",
     }
 
@@ -383,6 +453,12 @@ def home():
     return render_template("index.html", model_loaded=MODEL is not None)
 
 
+@app.route("/health")
+def health():
+    """Health check endpoint for Render."""
+    return jsonify({"status": "ok", "model_loaded": MODEL is not None})
+
+
 @app.route("/api/analyze", methods=["POST"])
 def analyze():
     """Analyze selected input mode and return JSON for JavaScript."""
@@ -399,9 +475,20 @@ def analyze():
         profile["skills"] = resume["skills"]
         skills = resume["skills"]
         projects_for_score = resume["projects"] or ["Project"] * profile["projects_count"]
+        ai_feedback = generate_gemini_resume_suggestions(
+            resume.get("full_text", ""),
+            profile,
+            skills,
+            resume["projects"],
+        )
     else:
         skills = profile["skills"]
         projects_for_score = ["Project"] * profile["projects_count"]
+        ai_feedback = {
+            "enabled": False,
+            "status": "AI suggestions run only for resume uploads.",
+            "suggestions": [],
+        }
         resume = {
             "uploaded": False,
             "skills": skills,
@@ -423,6 +510,8 @@ def analyze():
         profile,
         prediction["probability"],
     )
+    feedback["ai"] = ai_feedback
+    resume.pop("full_text", None)
 
     return jsonify(
         {
@@ -448,4 +537,5 @@ def analyze():
 
 
 if __name__ == "__main__":
-    app.run(debug=True, port=5000)
+    port = int(os.environ.get("PORT", 5000))
+    app.run(debug=True, host="0.0.0.0", port=port)

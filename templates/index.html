@@ -41,7 +41,7 @@
             <button class="mode-card" type="button" data-mode="resume">
                 <span class="mode-icon">02</span>
                 <strong>Upload Resume</strong>
-                <small>Upload PDF/DOCX resume and analyze extracted skills, projects and education.</small>
+                <small>Upload PDF/DOCX/image resume and analyze extracted skills, projects and education.</small>
             </button>
         </section>
 
@@ -131,8 +131,8 @@
                     <input type="hidden" name="input_mode" value="resume">
 
                     <div class="drop-zone" id="dropZone">
-                        <input type="file" name="resume_file" id="resumeFile" accept=".pdf,.docx,.doc,.rtf,.txt">
-                        <strong>Upload PDF/DOCX/DOC Resume</strong>
+                        <input type="file" name="resume_file" id="resumeFile" accept=".pdf,.docx,.doc,.rtf,.txt,.png,.jpg,.jpeg,.webp,.tif,.tiff">
+                        <strong>Upload PDF/DOCX/Image Resume</strong>
                         <span id="fileName">Drag file here or click to browse</span>
                     </div>
 
@@ -214,6 +214,14 @@
                             <h2>Improve Next</h2>
                             <ul id="suggestionList"></ul>
                         </article>
+                    </section>
+
+                    <section class="panel ai-panel" id="aiSuggestionPanel">
+                        <div class="panel-heading compact-heading">
+                            <h2>Gemini AI Suggestions</h2>
+                            <span class="mini-badge" id="aiStatus">Optional</span>
+                        </div>
+                        <ul id="aiSuggestionList"></ul>
                     </section>
 
                     <section class="panel" id="resumeResultPanel">

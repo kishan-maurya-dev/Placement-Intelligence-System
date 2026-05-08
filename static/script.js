@@ -71,7 +71,7 @@ manualSampleBtn.addEventListener('click', () => {
 
 if (resumeSampleBtn) {
     resumeSampleBtn.addEventListener('click', () => {
-        alert('In resume mode, upload a PDF, DOCX, DOC, RTF, or TXT file. The app will detect profile values automatically.');
+        alert('In resume mode, upload a PDF, DOCX, DOC, RTF, TXT, PNG, or JPG file. Scanned files need OCR tools installed.');
     });
 }
 
@@ -161,6 +161,7 @@ function renderDashboard(data) {
     renderList('#strengthList', data.feedback.strengths);
     renderList('#weaknessList', data.feedback.weaknesses);
     renderList('#suggestionList', data.feedback.suggestions);
+    renderGeminiSuggestions(data.feedback.ai);
     renderResume(data.resume, data.mode);
 
     resultState.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -264,12 +265,30 @@ function renderList(selector, items) {
     });
 }
 
+function renderGeminiSuggestions(aiFeedback) {
+    const status = document.querySelector('#aiStatus');
+    const suggestions = aiFeedback?.suggestions || [];
+
+    status.textContent = aiFeedback?.enabled ? 'Gemini' : 'Not Enabled';
+
+    if (suggestions.length === 0) {
+        renderList('#aiSuggestionList', [aiFeedback?.status || 'Set GEMINI_API_KEY to enable AI suggestions.']);
+        return;
+    }
+
+    renderList('#aiSuggestionList', suggestions);
+}
+
 function renderResume(resume, mode) {
     const chips = document.querySelector('#skillChips');
     const status = document.querySelector('#resumeStatus');
     chips.innerHTML = '';
 
-    status.textContent = mode === 'resume' ? (resume.error ? 'Needs Text CV' : (resume.uploaded ? 'Uploaded' : 'No File')) : 'Manual Mode';
+    if (mode === 'resume' && resume.extraction?.source === 'gemini') {
+        status.textContent = 'AI Extracted';
+    } else {
+        status.textContent = mode === 'resume' ? (resume.error ? 'Needs Text CV' : (resume.uploaded ? 'Local Parser' : 'No File')) : 'Manual Mode';
+    }
 
     if (resume.skills.length === 0) {
         chips.innerHTML = '<span class="chip">No skills detected yet</span>';

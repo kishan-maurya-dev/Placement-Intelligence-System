@@ -223,20 +223,57 @@ def extract_projects(resume_text: str) -> list[str]:
     project_section = get_section_lines(resume_text, ["projects"])
     project_lines = []
 
+    explicit_project_titles = []
+    for line in project_section or get_lines(resume_text):
+        match = re.search(r"\bproject\s+title\s*:\s*(.+)", line, re.IGNORECASE)
+        if match:
+            explicit_project_titles.append(match.group(1).strip())
+
+    if explicit_project_titles:
+        return explicit_project_titles
+
+    title_lines = []
     for line in project_section:
         clean_line = re.sub(r"^[\s•*-]+", "", line).strip()
         lower_line = clean_line.lower()
 
-        looks_like_project_title = (
-            "|" in clean_line
-            or "github" in lower_line
-            or "project" in lower_line
-            or re.search(r"\b(app|system|portal|website|dashboard|prediction|management)\b", lower_line)
-        )
-        is_description = len(clean_line.split()) > 22
-        is_tech_stack = "tech stack" in lower_line
+        if re.search(r"^(?:description|technologies used|impact/achievements|demo/code link|tech stack)\s*:", lower_line):
+            continue
 
-        if clean_line and looks_like_project_title and not is_description and not is_tech_stack:
+        starts_like_description = re.search(
+            r"^(?:developed|built|designed|added|implemented|analyzed|cleaned|trained|learned|gained|created|worked|used)\b",
+            lower_line,
+        )
+        is_probable_title = (
+            ("|" in clean_line or "github" in lower_line)
+            and len(clean_line.split()) <= 18
+            and not starts_like_description
+        )
+
+        if clean_line and is_probable_title:
+            title_lines.append(clean_line)
+
+    if title_lines:
+        return title_lines
+
+    for line in project_section:
+        clean_line = re.sub(r"^[\s•*-]+", "", line).strip()
+        lower_line = clean_line.lower()
+
+        if re.search(r"^(?:description|technologies used|impact/achievements|demo/code link|tech stack)\s*:", lower_line):
+            continue
+
+        starts_like_description = re.search(
+            r"^(?:developed|built|designed|added|implemented|analyzed|cleaned|trained|learned|gained|created|worked|used)\b",
+            lower_line,
+        )
+        looks_like_project_title = re.search(
+            r"\b(app|system|portal|website|dashboard|prediction|management|simulator)\b",
+            lower_line,
+        )
+        is_description = len(clean_line.split()) > 14 or starts_like_description
+
+        if clean_line and looks_like_project_title and not is_description:
             project_lines.append(clean_line)
 
     if project_lines:

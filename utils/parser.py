@@ -1,4 +1,5 @@
 from pathlib import Path
+import shutil
 import subprocess
 
 from docx import Document
@@ -8,6 +9,10 @@ from pypdf import PdfReader
 
 class ResumeExtractionError(ValueError):
     """Raised when a resume file cannot produce useful text."""
+
+
+OCR_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff"}
+MIN_USEFUL_PDF_TEXT_LENGTH = 120
 
 
 def clean_extracted_text(text: str) -> str:
@@ -37,6 +42,105 @@ def require_text(text: str, file_type: str) -> str:
     raise ResumeExtractionError(f"No readable text was found in this {file_type} resume.")
 
 
+def is_useful_pdf_text(text: str) -> bool:
+    """Check whether PDF text extraction produced enough resume content."""
+    cleaned_text = clean_extracted_text(text)
+
+    if len(cleaned_text) >= MIN_USEFUL_PDF_TEXT_LENGTH:
+        return True
+
+    useful_words = re_count_words(cleaned_text)
+    return useful_words >= 20
+
+
+def re_count_words(text: str) -> int:
+    """Count readable words without adding a regex dependency at call sites."""
+    import re
+
+    return len(re.findall(r"[A-Za-z]{2,}", text))
+
+
+def require_ocr_tools() -> None:
+    """Verify local OCR command-line tools are installed."""
+    missing_tools = []
+
+    if shutil.which("tesseract") is None:
+        missing_tools.append("tesseract")
+
+    if shutil.which("pdftoppm") is None:
+        missing_tools.append("poppler")
+
+    if missing_tools:
+        raise ResumeExtractionError(
+            "This looks like a scanned/image CV. Install OCR tools first: brew install tesseract poppler"
+        )
+
+
+def prepare_image_for_ocr(image):
+    """Improve OCR accuracy with simple contrast and size normalization."""
+    from PIL import ImageOps
+
+    image = image.convert("L")
+    image = ImageOps.autocontrast(image)
+
+    if image.width < 1600:
+        scale = 1600 / image.width
+        next_size = (int(image.width * scale), int(image.height * scale))
+        image = image.resize(next_size)
+
+    return image
+
+
+def extract_text_from_pdf_with_ocr(file_path: str | Path) -> str:
+    """OCR a scanned PDF resume using Poppler + Tesseract."""
+    require_ocr_tools()
+
+    try:
+        from pdf2image import convert_from_path
+        import pytesseract
+    except ImportError as error:
+        raise ResumeExtractionError(
+            "OCR Python packages are missing. Run: python3 -m pip install -r requirements.txt"
+        ) from error
+
+    text_parts = []
+    pages = convert_from_path(file_path, dpi=250)
+
+    for page in pages:
+        page_text = pytesseract.image_to_string(
+            prepare_image_for_ocr(page),
+            config="--oem 3 --psm 6",
+        )
+        if page_text:
+            text_parts.append(page_text)
+
+    return require_text("\n".join(text_parts), "PDF")
+
+
+def extract_text_from_image(file_path: str | Path) -> str:
+    """OCR an uploaded resume image."""
+    if shutil.which("tesseract") is None:
+        raise ResumeExtractionError(
+            "Image CV reading requires OCR. Install it first: brew install tesseract"
+        )
+
+    try:
+        from PIL import Image
+        import pytesseract
+    except ImportError as error:
+        raise ResumeExtractionError(
+            "OCR Python packages are missing. Run: python3 -m pip install -r requirements.txt"
+        ) from error
+
+    with Image.open(file_path) as image:
+        text = pytesseract.image_to_string(
+            prepare_image_for_ocr(image),
+            config="--oem 3 --psm 6",
+        )
+
+    return require_text(text, Path(file_path).suffix.upper().lstrip("."))
+
+
 def extract_text_from_pdf(file_path: str | Path) -> str:
     """Extract text from a PDF resume."""
     reader = PdfReader(file_path)
@@ -49,7 +153,7 @@ def extract_text_from_pdf(file_path: str | Path) -> str:
 
     extracted_text = clean_extracted_text("\n".join(text_parts))
 
-    if extracted_text:
+    if is_useful_pdf_text(extracted_text):
         return extracted_text
 
     with pdfplumber.open(file_path) as pdf:
@@ -58,7 +162,12 @@ def extract_text_from_pdf(file_path: str | Path) -> str:
             if page_text:
                 text_parts.append(page_text)
 
-    return require_text("\n".join(text_parts), "PDF")
+    extracted_text = clean_extracted_text("\n".join(text_parts))
+
+    if is_useful_pdf_text(extracted_text):
+        return extracted_text
+
+    return extract_text_from_pdf_with_ocr(file_path)
 
 
 def extract_text_from_docx(file_path: str | Path) -> str:
@@ -133,4 +242,7 @@ def extract_resume_text(file_path: str | Path) -> str:
     if extension in {".doc", ".rtf"}:
         return extract_text_with_textutil(file_path)
 
-    raise ResumeExtractionError("Unsupported file type. Please upload a PDF, DOCX, DOC, RTF, or TXT resume.")
+    if extension in OCR_EXTENSIONS:
+        return extract_text_from_image(file_path)
+
+    raise ResumeExtractionError("Unsupported file type. Please upload a PDF, DOCX, DOC, RTF, TXT, PNG, or JPG resume.")
